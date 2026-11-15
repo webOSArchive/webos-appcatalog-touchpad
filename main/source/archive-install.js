@@ -257,8 +257,15 @@
     function handToPreware(app, why, localPath) {
         console.log("ARCHIVE-INSTALL handing " + (app.publicApplicationId || "?") + " to Preware: " + why +
                     (localPath ? " (" + localPath + ")" : ""));
-        // Preware's own Browse names a local package as file:// + its path.
-        if (localPath) { installWithHandler(app, "file://" + localPath); return; }
+        // Preware's own Browse names a local package as file:// + its path. Its install service
+        // uses the file in place only from /media/internal/.developer/ (DirectInstall downloads
+        // there) and rejects a filename outside [A-Za-z0-9.+_-], which no path can fix: that
+        // one goes by its URL, if it has one.
+        if (localPath) {
+            var named = /\/[A-Za-z0-9.+_-]+$/.test(localPath);
+            if (named || !app.packageUrl) { installWithHandler(app, "file://" + localPath); return; }
+            console.log("ARCHIVE-INSTALL " + localPath + " can't be named to Preware; handing over its URL");
+        }
         if (app.packageUrl) { countDownload(app); installWithHandler(app, app.packageUrl); return; }
         var id = packageId(app);
         var params = id ? {type: "view", id: id} : {source: "updateNotification"};

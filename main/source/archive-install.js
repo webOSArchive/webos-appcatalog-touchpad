@@ -432,6 +432,47 @@
         }
     };
 
+    // ---- Lunacy: an install that fails ----
+    //
+    // Lunacy's installer runs a package's scripts in its own root, and undoes an install that
+    // fails there, deleting what it downloaded. What it reports is "install failed": HP's code
+    // shows the row's "Failed" pill, and a tap on it opens the catalog's error dialog, whose
+    // "There was a problem installing the application" and Try Again fit a store whose
+    // installs failed by chance. On Lunacy a failed install is about the package, so the
+    // dialog says so, with one button. Dismissing it is HP's own Don't Install: the
+    // appInstallService's cancel, which drops the failed install from the service's list and
+    // resets the row. A failed download isn't this: it keeps HP's download error and Try Again.
+    findApps.Utilities._dialogErrors.LUNACY_INSTALL_FAILED = {
+        dialog: true,
+        title: $L("Couldn't Install"),
+        message: $L("Unable to install this application; it may not be compatible with Lunacy."),
+        choices: [{label: $L("OK"), value: "cancel", type: "dismiss"}]
+    };
+
+    var _origFailedDefaultAction = findApps.AppState.InstallFailed.prototype._defaultAction;
+    findApps.AppState.InstallFailed.prototype._defaultAction = function (app) {
+        if (platform !== "lunacy") { return _origFailedDefaultAction.apply(this, arguments); }
+        var self = this, n = findApps.Utilities.getRandNumber();
+        // The dialog is the last code's; the ones before it are the details the dialog keeps.
+        var errors = [];
+        if (app.errorCode) { errors.push(app.errorCode); }
+        errors.push("LUNACY_INSTALL_FAILED");
+        this["OnCancel" + n] = function () {
+            self.owner.$.downloadStateManager._cancel(app);
+            findApps.Utilities.delFunc(self, "OnCancel", n);
+            // Out of the dialog's own event first.
+            setTimeout(function () {
+                if (self.$["temperror" + n]) { self.$["temperror" + n].destroy(); }
+            }, 0);
+        };
+        this.createComponent({
+            name: "temperror" + n,
+            kind: "findApps.Error",
+            onCancel: "OnCancel" + n,
+            owner: this
+        }).displayError(errors, {title: app.title});
+    };
+
     // A list row is found by its app's id to redraw it as an install moves. The row was
     // listed under the catalog's numeric id ("130"), and fetching the app's details turns the
     // same AppDownload's id into the package's ("com.example.app") before the install starts,

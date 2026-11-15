@@ -151,6 +151,15 @@
         });
     }
 
+    // The catalog back in front after a hand-off: the row goes back to "Install" - unless the
+    // install notification already marked it Installed while the catalog was in the background.
+    function resetAfterHandOff(app) {
+        try {
+            if (app.stateToString() === "findApps.AppState.Installed") { return; }
+        } catch (e) {}
+        app.setState("findApps.AppState.Download");
+    }
+
     // The install handed to a handler app: the button resets when the catalog comes back
     // to the front (the handler's card closing), or reports failure if none would open.
     function installWithHandler(app, ipkUrl) {
@@ -162,7 +171,7 @@
                 var palmId = app.publicApplicationId;
                 // _myApps is keyed by the numeric catalog id; see archive-patch.js.
                 if (numId && palmId !== numId) { app.publicApplicationId = numId; }
-                app.setState("findApps.AppState.Download");
+                resetAfterHandOff(app);
             };
         }, function (r) {
             console.log("ARCHIVE-INSTALL no .ipk handler could be opened: " + JSON.stringify(r));
@@ -254,7 +263,8 @@
     // page from its feeds ({type: "view", id}); else Preware itself (its own launch for that is
     // {source: "updateNotification"} - an empty launch opens nothing). Preware 1.9's
     // AppAssistant.handleLaunch, read on the reference TouchPad.
-    function handToPreware(app, why, localPath) {
+    // counted: this install attempt was already counted when its download began.
+    function handToPreware(app, why, localPath, counted) {
         console.log("ARCHIVE-INSTALL handing " + (app.publicApplicationId || "?") + " to Preware: " + why +
                     (localPath ? " (" + localPath + ")" : ""));
         // Preware's own Browse names a local package as file:// + its path. Its install service
@@ -266,7 +276,7 @@
             if (named || !app.packageUrl) { installWithHandler(app, "file://" + localPath); return; }
             console.log("ARCHIVE-INSTALL " + localPath + " can't be named to Preware; handing over its URL");
         }
-        if (app.packageUrl) { countDownload(app); installWithHandler(app, app.packageUrl); return; }
+        if (app.packageUrl) { if (!counted) { countDownload(app); } installWithHandler(app, app.packageUrl); return; }
         var id = packageId(app);
         var params = id ? {type: "view", id: id} : {source: "updateNotification"};
         ipkHandlerCandidates(function (ids) {
@@ -283,7 +293,7 @@
                     if (!(r && r.returnValue)) { next(); return; }
                     console.log("ARCHIVE-INSTALL " + handler + " opened with " + JSON.stringify(params));
                     window._archivePatchOnActivated = function () {
-                        try { app.setState("findApps.AppState.Download"); } catch (e) {}
+                        try { resetAfterHandOff(app); } catch (e) {}
                     };
                 });
             }
@@ -327,7 +337,7 @@
     function webosInstall(adm, app) {
         if (app._archiveInstalling) { return; }
         app._archiveInstalling = true;
-        var over = false, job = null, stall = null;
+        var over = false, job = null, stall = null, counted = false;
         function end() { over = true; clearTimeout(stall); app._archiveInstalling = false; }
         function handOff(why) {
             if (over) { return; }
@@ -337,7 +347,7 @@
                 try { localPath = job.keep(); } catch (e) {}
                 try { job.abort(); } catch (e) {}
             }
-            try { handToPreware(app, why, localPath); } catch (e) { console.log("ARCHIVE-INSTALL handing to Preware threw: " + e); }
+            try { handToPreware(app, why, localPath, counted); } catch (e) { console.log("ARCHIVE-INSTALL handing to Preware threw: " + e); }
         }
         function watch(ms) {
             clearTimeout(stall);
@@ -348,6 +358,7 @@
             var report = reporter(adm, params);
             console.log("ARCHIVE-INSTALL installing " + params.id + " directly: " + params.ipkUrl);
             countDownload(app);
+            counted = true;
             watch(STALL_MS);
             job = DirectInstall.run(params, function (state, progress, extra) {
                 if (over) { return; }

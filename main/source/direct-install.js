@@ -68,7 +68,7 @@ var DirectInstall = (function () {
             if (xhr.readyState !== 4) { return; }
             var list = null;
             try {
-                if (xhr.responseText) { list = IpkInspect.scripts(IpkInspect.fromBinaryString(xhr.responseText)); }
+                if (xhr.responseText) { list = IpkInspect.scriptsFromString(xhr.responseText); }
             } catch (e) {
                 console.log("DIRECT-INSTALL can't read " + path + ": " + e);
             }

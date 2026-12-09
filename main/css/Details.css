@@ -508,12 +508,14 @@
 .device-pre2 { width: 17px; background-image: url(../images/devices/Pre2.png); }
 .device-veer { width: 16px; background-image: url(../images/devices/Veer.png); }
 .device-pre3 { width: 19px; background-image: url(../images/devices/Pre3.png); }
-.device-touchpad { width: 62px; background-image: url(../images/devices/TouchPad.png); }
+.device-touchpad { position: relative; width: 62px; background-image: url(../images/devices/TouchPad.png); }
 
 /* LuneOS badge, over the TouchPad's lower right corner */
 .device-luneos {
+	position: absolute;
+	right: -8px;
+	bottom: 0;
 	width: 30px;
 	height: 30px;
-	margin: 20px 0 0 40px;
 	background: url(../images/devices/LuneOS.png) no-repeat;
 }

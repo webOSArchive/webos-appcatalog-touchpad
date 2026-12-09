@@ -23,6 +23,13 @@ enyo.kind({
                     // is different with other enyo applications.
                     findApps.ApplicationManager.getInstance().launchApplication("com.palm.app.messaging", params, "smsLaunchSuccess", "smsLaunchFailure", this);
                     break;
+                case "simplechat":
+                    // SimpleChat opens with its message box filled from "newshare", which it decodes with decodeURI
+                    var params = {
+                        newshare: encodeURI(this._generateSMSMessageText(app, url))
+                    }
+                    findApps.ApplicationManager.getInstance().launchApplication("com.palm.app.codepoet.simplechat", params, "smsLaunchSuccess", "smsLaunchFailure", this);
+                    break;
             }
         }
     },

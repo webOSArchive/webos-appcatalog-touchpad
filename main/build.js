@@ -8025,6 +8025,9 @@ className: "details-header-reviews"
 } ]
 } ]
 }, {
+kind: "findApps.DeviceSupport",
+name: "deviceSupport"
+}, {
 layoutKind: "HFlexLayout",
 components: [ {
 kind: "findApps.downloadsavebutton",
@@ -8052,10 +8055,6 @@ name: "detailBodyLeft",
 width: "320px",
 style: "border-right:1px solid #B8B8B8",
 components: [ {
-kind: "findApps.AverageRating",
-name: "averageRatings",
-className: "averageRating"
-}, {
 kind: "findApps.AppSummary",
 name: "appSummary",
 className: "appSummary"
@@ -8083,6 +8082,12 @@ kind: "findApps.Details.ReportProblem",
 className: "linkButton",
 name: "reportProblemButton"
 } ]
+}, {
+style: "margin: 5px 20px 0; border-top: 1px solid #cdcdcd;"
+}, {
+kind: "findApps.AverageRating",
+name: "averageRatings",
+className: "averageRating"
 } ]
 }, {
 name: "detailBodyRight",
@@ -8210,7 +8215,7 @@ appItemChanged: function() {
 this.$.headerGroup.hide(), this.$.detailsBodyGroup.hide(), this.initialize(), this.appItem.viewToLoad ? (this.$.scrim.show(), this.$.spinner.setShowing(!0)) : this.preRenderDetailPage(), this.$.positiveReviewList.fetchSpinner(!0), this.$.negativeReviewList.fetchSpinner(!0), this.getApplicationDetailsFromServer();
 },
 preRenderDetailPage: function() {
-this.$.detailHeaderImage.setSrc(this.appItem.appIcon), this.$.detailHeaderTitle.setContent(this.appItem.title), this.$.detailHeaderCreater.setContent(this.appItem.author), this.$.averageRatings.reset(), this.$.downloadsavebutton.setAppItem({
+this.$.detailHeaderImage.setSrc(this.appItem.appIcon), this.$.detailHeaderTitle.setContent(this.appItem.title), this.$.detailHeaderCreater.setContent(this.appItem.author), this.$.deviceSupport.setDevices(this.appItem.devices || null), this.$.averageRatings.reset(), this.$.downloadsavebutton.setAppItem({
 appId: this.appItem.publicApplicationId
 }), this.$.headerGroup.show(), this.$.appSummary.setAppDetails({
 version: this.appItem.appVersion,
@@ -8237,7 +8242,7 @@ version: this.appItem.appVersion
 }), this.$.detailsBodyGroup.show();
 },
 changeOrientation: function(a) {
-a && a == "landscape" ? this.$.detailHeaderTitle.applyStyle("width", "735px") : this.$.detailHeaderTitle.applyStyle("width", "475px");
+a && a == "landscape" ? this.$.detailHeaderTitle.applyStyle("max-width", "530px") : this.$.detailHeaderTitle.applyStyle("max-width", "270px");
 },
 update: function(a, b) {
 a == "orientationChanged" ? this.changeOrientation(b.orientation) : a == "resize" && (this.$.positiveReviewList.refresh(), this.$.negativeReviewList.refresh(), this.$.detailBody.resized(), this.$.detailBodyLeft.resized(), this.$.detailBodyRight.resized(), this.$.detailBodyThumbnails.refresh());
@@ -8249,7 +8254,7 @@ renderAppDetailsFromModel: function(a) {
 if (a) {
 this.$.shareAppButton.setAppDetail(a), this.$.reportProblemButton.setAppDetails(a), this.$.developerAppsButton.disabled = !1, this.$.developerAppsButton.removeClass("enyo-button-disabled"), this.$.supportButton.disabled = !1, this.$.supportButton.removeClass("enyo-button-disabled"), this.$.reportProblemButton.disableMe(!1);
 var b = findApps.Utilities.array2Map(a.images, "imageKey"), c = findApps.Utilities.findFirstMatch(b, [ "icon/64x64", "icon/48x48" ]), d = c ? c.uri : a.appIcon;
-this.$.detailHeaderImage.setSrc(d), this.$.detailHeaderTitle.setContent(a.title), this.$.detailHeaderCreater.setContent(a.creator);
+this.$.detailHeaderImage.setSrc(d), this.$.detailHeaderTitle.setContent(a.title), this.$.detailHeaderCreater.setContent(a.creator), this.$.deviceSupport.setDevices(a.devices || this.appItem && this.appItem.devices || null);
 var e = a.images ? a.images.slice() : [];
 for (var f = 1; f <= 5; f++) if (a["appScaledImage" + f] != null) {
 var g = {};

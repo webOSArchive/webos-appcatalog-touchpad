@@ -281,7 +281,13 @@ enyo.kind({
         // Check if current view is Launch View
         var currentView = this.$.pane.view;
         if(currentView.id === "appCatalogWindow_findApps_LaunchView") {
-            this.showView(this.launchParams);
+            // Back from an app page opened by a link (nothing was shown before it) lands here, and
+            // launchParams would open that page again, so go to the catalog's home view instead.
+            var params = this.launchParams;
+            if (params && params.viewToLoad === "APPDETAILS") {
+                params = {modalMode: false, viewToLoad: "default"};
+            }
+            this.showView(params);
         }
     },
     popViewsFromHistory: function(numItems) {

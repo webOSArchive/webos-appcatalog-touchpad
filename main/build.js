@@ -12887,7 +12887,7 @@ refresh: function() {
 this.$.appDetails.appItemChanged();
 },
 reset: function() {
-this.source && this.source == "devappssearch" && findApps.ViewLibrary.popViewsFromHistory(2), this.source = null, findApps.ViewLibrary._container.isFirstPage() ? this.$.backBar.hide() : (this.$.backBar.reset(), this.$.backBar.show()), this.$.appDetails.refreshLists();
+this.source && this.source == "devappssearch" && findApps.ViewLibrary.popViewsFromHistory(2), this.source = null, this.$.backBar.reset(), this.$.backBar.show(), this.$.appDetails.refreshLists();
 },
 setAppItem: function(a) {
 this.$.appDetails.setAppItem(a);
@@ -14309,7 +14309,10 @@ d.id === "appCatalogWindow_FULLSCREENERROR" && e && e.refresh && e.refresh(), c 
 }
 } else this.selectTopView();
 var d = this.$.pane.view;
-d.id === "appCatalogWindow_findApps_LaunchView" && this.showView(this.launchParams);
+d.id === "appCatalogWindow_findApps_LaunchView" && this.showView(this.launchParams && this.launchParams.viewToLoad === "APPDETAILS" ? {
+modalMode: !1,
+viewToLoad: "default"
+} : this.launchParams);
 },
 popViewsFromHistory: function(a) {
 if (a && a > 0) while (a > 0) {

@@ -18,6 +18,10 @@ The magazine **engine** (`Magazine`, `MagazinePage`, `BindableLayout`, etc., und
 
 Full editions are authored independently in [webOSArchive/PivotMagazine-WOSA](https://github.com/webOSArchive/PivotMagazine-WOSA) (no longer a submodule of this repo, sibling directory to this one) and published as static files to `catalog-service`'s `pivot/{lang}/` via `PivotMagazine-WOSA/Tools/gen-device-manifest.py` — see that repo's `CLAUDE.md` for the full publish workflow, including a couple of non-obvious gotchas (the generator never deletes stale files, and `--version` must be bumped every time or devices silently never see the update).
 
+## Ratings and reviews
+
+`main/source/community-reviews.js` (loaded after `archive-patch.js`) re-enables HP's review form, `findApps.Details.MyReview`, against the catalog service's `reviews.php`. Only a device signed in to a webOS Account can rate: the account token comes from `palm://com.palm.accountservices/getAccountToken` (as in the AppStorage SDK) and is sent as `Authorization: PalmAuth token=...`. Signed-out users still see the stars; tapping them explains how to sign in. There is no "must be installed" gate, and the published name is the account's display name (full, first name + initial, or anonymous). On community-made (`post_shutdown`) apps, choosing fewer than 3 stars asks "are you sure?" first, UI only. Comments are checked for profanity by the service. Reading reviews is still `getMuseumReviews.php` via `archive-patch.js`.
+
 ## Installing apps (6.2)
 
 HP's catalog installed through `com.palm.appInstallService` and followed each install through its `status` subscription, which drives the catalog's own progress pill ("Downloading", "Installing", "Launch"). That service still exists on webOS but checks every package against HP's signing servers, gone since 2015, so every install there ends `install failed` / `FAILED_VERIFY`. From 6.2 the catalog picks an install path by where it is running (`main/source/archive-install.js`):

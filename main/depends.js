@@ -4,6 +4,7 @@ enyo.depends(
 "build.js",
 "source/details/DeviceSupport.js",
 "source/archive-patch.js",
+"source/community-reviews.js",
 "source/ipk-inspect.js",
 "source/direct-install.js",
 "source/archive-install.js",

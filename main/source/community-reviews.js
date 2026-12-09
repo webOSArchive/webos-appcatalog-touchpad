@@ -13,6 +13,7 @@
 //   - No "must have the app installed" gate: the catalog doesn't reliably know
 //     what a device has, and the app may be on another of the person's devices.
 //   - The published name comes from the account's display name, never typed in.
+//     No anonymous option (the service still accepts nameStyle "anonymous"; the UI doesn't offer it).
 //   - Picking fewer than 3 stars on a community-made (Post-Shutdown) app asks
 //     "are you sure?" first. This is UI-only; the service accepts 1-5.
 
@@ -31,7 +32,7 @@
     // Account + service access
     // -----------------------------------------------------------------------
     var _token = null;      // device account token, cached for this launch
-    var _info  = null;      // {username, email, display_name} for the token
+    var _names = null;      // {full, initial}: the names the account publishes under (from getMyReview)
 
     function err(code, message, status) {
         return {code: code, message: message || code, status: status || 0};
@@ -78,29 +79,19 @@
                 try { xhr.abort(); } catch (x) { /* ignore */ }
                 finish(err("timeout", "The request timed out"));
             }, TIMEOUT_MS);
-            xhr.open(method, API_BASE + (endpoint === "getAccountInfo" ? "device.php" : "reviews.php") + q, true);
+            xhr.open(method, API_BASE + "reviews.php" + q, true);
             xhr.setRequestHeader("Authorization", "PalmAuth token=" + token);
             if (body) { xhr.setRequestHeader("Content-Type", "application/json"); }
             xhr.onload = function () {
                 var json = null;
                 try { json = JSON.parse(xhr.responseText); } catch (x) { /* non-JSON */ }
                 if (xhr.status >= 200 && xhr.status < 300 && json) { return finish(null, json); }
-                if (xhr.status === 401) { _token = null; _info = null; }
+                if (xhr.status === 401) { _token = null; _names = null; }
                 finish(err((json && json.error) || "http_" + xhr.status,
                            (json && json.message) || "Request failed", xhr.status));
             };
             xhr.onerror = function () { finish(err("network", "Could not reach the catalog")); };
             xhr.send(body ? JSON.stringify(body) : null);
-        });
-    }
-
-    // cb(err, {username, email, display_name}); cached per token.
-    function getInfo(cb) {
-        if (_info) { return cb(null, _info); }
-        call("GET", "getAccountInfo", {}, null, function (e, json) {
-            if (e) { return cb(e); }
-            _info = json;
-            cb(null, json);
         });
     }
 
@@ -113,22 +104,9 @@
                 app_id: appId, score: score, comment: comment,
                 nameStyle: nameStyle, locale: locale
             }, cb);
-        },
-        info: function () { return _info; }
+        }
     };
     window.CommunityReviews = Community;
-
-    // "Jane Doe" / "Jane D": mirrors ReviewRepository::creatorName(). For the name
-    // picker only; the service builds the name that is actually published.
-    function displayNames(info) {
-        var name = (info && info.display_name) ? String(info.display_name).replace(/^\s+|\s+$/g, "") : "";
-        if (!name && info && info.username) {
-            name = String(info.username).split("@")[0];
-        }
-        var parts = name.split(/\s+/);
-        var initial = parts.length > 1 ? parts[0] + " " + parts[parts.length - 1].charAt(0) : name;
-        return {full: name, initial: initial};
-    }
 
     // The numeric catalog id, the same way getAppReviewsList resolves it.
     function numericId(appDetails) {
@@ -196,15 +174,16 @@
     P.accountInfoFailure = function () { this.setNameOptions(); };
 
     P.setNameOptions = function () {
-        var n = displayNames(_info);
+        var n = _names || {full: "", initial: ""};
         this.fullName     = n.full;
         this.firstInitial = n.initial;
         var items = [];
         if (n.initial) { items.push({caption: n.initial, value: "firstinitial"}); }
         if (n.full && n.full !== n.initial) { items.push({caption: n.full, value: "fullname"}); }
-        items.push({caption: $L("Anonymous"), value: 1});   // 1 = anonymous, as HP's form tests it
+        // No anonymous reviews (community accounts only). HP's form tests value 1 for anonymous:
+        // items.push({caption: $L("Anonymous"), value: 1});
         this.$.nameSelector.setItems(items);
-        this.$.nameSelector.setValue(n.initial ? "firstinitial" : 1);
+        this.$.nameSelector.setValue(n.initial ? "firstinitial" : "fullname");
         this.$.nameSelector.render();
     };
 
@@ -231,16 +210,13 @@
     P.getMyRatingFromServer = function () {
         var self = this;
         var appId = numericId(this.appDetails);
-        getInfo(function (e) {
-            if (e && e.code === "no_account") { return signedOut(self); }
-            if (e && e.status === 401)        { return signedOut(self); }
+        Community.getMine(appId, function (e, res) {
+            if (self.appDetails && numericId(self.appDetails) !== appId) { return; }  // moved on to another app
+            if (e && (e.code === "no_account" || e.status === 401)) { return signedOut(self); }
+            if (e) { return self.disallowAddReview(); }   // offline etc.: no review UI, like HP's
+            if (res.names) { _names = res.names; }
             self.setNameOptions();
-            Community.getMine(appId, function (e2, res) {
-                if (self.appDetails && numericId(self.appDetails) !== appId) { return; }  // moved on to another app
-                if (e2 && (e2.code === "no_account" || e2.status === 401)) { return signedOut(self); }
-                if (e2) { return self.disallowAddReview(); }   // offline etc.: no review UI, like HP's
-                showMine(self, res.reviewed ? res.review : null, res.postShutdown);
-            });
+            showMine(self, res.reviewed ? res.review : null, res.postShutdown);
         });
     };
 

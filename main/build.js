@@ -9400,6 +9400,11 @@ onclick: "shareByEmail"
 }, {
 caption: $L("Text Message"),
 onclick: "shareBySMS"
+}, {
+name: "simpleChatItem",
+caption: $L("SimpleChat"),
+onclick: "shareBySimpleChat",
+showing: !1
 } ]
 } ],
 published: {
@@ -9407,14 +9412,17 @@ appDetail: null
 },
 appDetailChanged: function(a) {},
 shareApp: function(a) {
-var b = this.$.shareButton.hasNode();
-this.$.sharePopup.openAroundControl(this), this.$.sharePopup.addStyles("width:" + b.offsetWidth + "px");
+var b = this.$.shareButton.hasNode(), downloads = enyo.application.appdownloadManager;
+this.$.simpleChatItem.setShowing(!!(downloads && downloads.getInstalledApp("com.palm.app.codepoet.simplechat"))), this.$.sharePopup.openAroundControl(this), this.$.sharePopup.addStyles("width:" + b.offsetWidth + "px");
 },
 shareByEmail: function(a) {
 this.closePopup(a), this.$.utilityHandler.handleCommand("email", this.appDetail);
 },
 shareBySMS: function(a) {
 this.closePopup(a), this.$.utilityHandler.handleCommand("text", this.appDetail);
+},
+shareBySimpleChat: function(a) {
+this.closePopup(a), this.$.utilityHandler.handleCommand("simplechat", this.appDetail);
 },
 closePopup: function(a) {
 this.$.sharePopup.close();
@@ -9989,6 +9997,12 @@ messageText: this._generateSMSMessageText(b, c)
 }
 };
 findApps.ApplicationManager.getInstance().launchApplication("com.palm.app.messaging", d, "smsLaunchSuccess", "smsLaunchFailure", this);
+break;
+case "simplechat":
+var d = {
+newshare: encodeURI(this._generateSMSMessageText(b, c))
+};
+findApps.ApplicationManager.getInstance().launchApplication("com.palm.app.codepoet.simplechat", d, "smsLaunchSuccess", "smsLaunchFailure", this);
 }
 },
 smsLaunchSuccess: function() {},

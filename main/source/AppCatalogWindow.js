@@ -30,9 +30,9 @@ enyo.kind({
         components: [
         
         {
-            name: "accountOption",
-            caption: $L("Preferences & Accounts"),
-            onclick: "showPreferenceAccount"
+            name: "aboutOption",
+            caption: $L("About"),
+            onclick: "showAbout"
         }, {
             name: "softwareManager",
             caption: $L("Software Manager"),
@@ -41,6 +41,23 @@ enyo.kind({
             name: "helpMenu",
             caption: $L("Help"),
             onclick: "openHelpApp"
+        }]
+    }, {
+        name: "aboutPopup",
+        kind: "Popup",
+        scrim: true,
+        lazy: false,
+        components: [{
+            content: $L("webOS App Catalog, Community Edition"),
+            style: "padding: 12px 12px 0 12px; text-align: center; font-weight: bold;"
+        }, {
+            name: "aboutVersion",
+            content: "",
+            style: "padding: 4px 12px 14px 12px; text-align: center;"
+        }, {
+            kind: "Button",
+            caption: $L("OK"),
+            onclick: "closeAbout"
         }]
     }, {
         name: "pane",
@@ -333,6 +350,13 @@ enyo.kind({
         if (params) {
             prefView.setParams(params);
         }
+    },
+    showAbout: function() {
+        this.$.aboutVersion.setContent($L("Version") + " " + enyo.fetchAppInfo().version);
+        this.$.aboutPopup.openAtCenter();
+    },
+    closeAbout: function() {
+        this.$.aboutPopup.close();
     },
     openSoftwareManager: function() {
         // Open SWM application

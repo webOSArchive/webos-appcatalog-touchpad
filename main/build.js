@@ -12561,7 +12561,7 @@ onSale: 0
 },
 getAppMenuOptions: function() {
 return {
-accountOption: {
+aboutOption: {
 disabled: !1,
 show: !0
 },
@@ -12613,7 +12613,7 @@ findApps.ViewLibrary._container.isTopView(this) && this.inherited(arguments);
 },
 getAppMenuOptions: function() {
 return {
-accountOption: {
+aboutOption: {
 disabled: !1,
 show: !0
 },
@@ -12663,7 +12663,7 @@ findApps.ViewLibrary._container.isTopView(this) && this.inherited(arguments);
 },
 getAppMenuOptions: function() {
 return {
-accountOption: {
+aboutOption: {
 disabled: !1,
 show: !0
 },
@@ -12726,7 +12726,7 @@ findApps.ViewLibrary._container.isTopView(this) && this.inherited(arguments);
 },
 getAppMenuOptions: function() {
 return {
-accountOption: {
+aboutOption: {
 disabled: !1,
 show: !0
 },
@@ -12900,7 +12900,7 @@ findApps.ViewLibrary._container.isTopView(this) && this.inherited(arguments);
 },
 getAppMenuOptions: function() {
 return {
-accountOption: {
+aboutOption: {
 disabled: !1,
 show: !0
 },
@@ -14196,9 +14196,9 @@ onOpenAppMenu: "openAppMenu"
 name: "appMenu",
 kind: "AppMenu",
 components: [ {
-name: "accountOption",
-caption: $L("Preferences & Accounts"),
-onclick: "showPreferenceAccount"
+name: "aboutOption",
+caption: $L("About"),
+onclick: "showAbout"
 }, {
 name: "softwareManager",
 caption: $L("Software Manager"),
@@ -14207,6 +14207,23 @@ onclick: "openSoftwareManager"
 name: "helpMenu",
 caption: $L("Help"),
 onclick: "openHelpApp"
+} ]
+}, {
+name: "aboutPopup",
+kind: "Popup",
+scrim: !0,
+lazy: !1,
+components: [ {
+content: $L("webOS App Catalog, Community Edition"),
+style: "padding: 12px 12px 0 12px; text-align: center; font-weight: bold;"
+}, {
+name: "aboutVersion",
+content: "",
+style: "padding: 4px 12px 14px 12px; text-align: center;"
+}, {
+kind: "Button",
+caption: $L("OK"),
+onclick: "closeAbout"
 } ]
 }, {
 name: "pane",
@@ -14340,6 +14357,12 @@ b.reset && b.reset();
 showPreferenceAccount: function(a) {
 var b = findApps.ViewLibrary.getView("PREFERENCES");
 a && b.setParams(a);
+},
+showAbout: function() {
+this.$.aboutVersion.setContent($L("Version") + " " + enyo.fetchAppInfo().version), this.$.aboutPopup.openAtCenter();
+},
+closeAbout: function() {
+this.$.aboutPopup.close();
 },
 openSoftwareManager: function() {
 findApps.ApplicationManager.getInstance().launchApplication("com.palm.app.swmanager", "", "SWMLaunchSuccess", "SWMLaunchFailure");

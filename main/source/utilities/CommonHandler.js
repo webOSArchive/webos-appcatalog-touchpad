@@ -47,7 +47,7 @@ enyo.kind({
     },
     _generateAppURL: function(appDetail) {
         if (appDetail && appDetail.publicApplicationId) {
-            return "https://appcatalog.webosarchive.org/showMuseumDetails.php?appid=" + encodeURIComponent(appDetail.publicApplicationId);
+            return "http://appcatalog.webosarchive.org/showMuseumDetails.php?appid=" + encodeURIComponent(appDetail.publicApplicationId);
         } else {
             return null;
         }

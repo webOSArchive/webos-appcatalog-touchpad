@@ -39,8 +39,8 @@ enyo.kind({
     //console.log("emailLaunchFailure");
     },
     _generateAppURL: function(appDetail) {
-        if (appDetail && appDetail.publicApplicationId && appDetail.id) {
-            return "http://developer.palm.com/appredirect/?packageid=" + appDetail.publicApplicationId + "&applicationid=" + appDetail.id;
+        if (appDetail && appDetail.publicApplicationId) {
+            return "https://appcatalog.webosarchive.org/showMuseumDetails.php?appid=" + encodeURIComponent(appDetail.publicApplicationId);
         } else {
             return null;
         }

@@ -9991,7 +9991,7 @@ smsLaunchFailure: function() {},
 emailLaunchSuccess: function() {},
 emailLaunchFailure: function() {},
 _generateAppURL: function(a) {
-return a && a.publicApplicationId && a.id ? "http://developer.palm.com/appredirect/?packageid=" + a.publicApplicationId + "&applicationid=" + a.id : null;
+return a && a.publicApplicationId ? "https://appcatalog.webosarchive.org/showMuseumDetails.php?appid=" + encodeURIComponent(a.publicApplicationId) : null;
 },
 _generateEmailMessageText: function(a, b) {
 var c = {

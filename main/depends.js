@@ -8,5 +8,7 @@ enyo.depends(
 "source/ipk-inspect.js",
 "source/direct-install.js",
 "source/archive-install.js",
-"source/pivot-hydration.js"
+"source/pivot-hydration.js",
+"css/phone-layout.css",
+"source/phone-layout.js"
 );

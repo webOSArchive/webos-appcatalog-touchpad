@@ -11,7 +11,13 @@
 
     var PIVOT_BASE_URL = "http://appcatalog.webosarchive.org/pivot";
     var PIVOT_CACHE_ROOT = "/media/internal/.pivot";
-    var SUPPORTED_LANGS = ["de", "en", "es", "fr", "it"];
+    // Only English is published now (every locale gets the same issue): resolveLang()
+    // falls back to "en" for anything not listed, so de/es/fr/it devices -- which used
+    // to fetch their own single-page editions -- fetch the English issue instead.
+    // The bundled placeholder editions under source/magazine/defaultEdition/ are
+    // looked up by this same language, so de/es/fr/it also show the English
+    // placeholder while the issue downloads.
+    var SUPPORTED_LANGS = ["en"];
 
     // Set by MagazineProto.loadDefaultEdition, read by checkAndHydrate --
     // lets the write path push a switch-to-placeholder directly onto a
@@ -21,6 +27,32 @@
     // back reuses the same instance rather than recreating it, so at most one
     // Magazine instance ever exists per app session.
     var _pivotActiveMagazine = null;
+
+    // The magazineVersion currently being downloaded (0 when no download is
+    // running). Load-bearing for upgrades: while v{N} downloads, the PREVIOUS
+    // edition's manifest.json is still sitting at the fixed pointer path
+    // (the new one is written last), so the placeholder's 15s recheck and the
+    // tab-return recheck both "found" that old manifest, declared hydration
+    // finished, swapped back to the old issue and released the wake lock --
+    // confirmed on-device 2026-12-14 (v14 -> v15: back to the old issue at
+    // ~15%, app then left the foreground and the download died with it).
+    // _pivotHydratedCacheFound compares the found manifest's own
+    // magazineVersion against this and treats an older one as "not ready yet".
+    var _pivotHydratingVersion = 0;
+
+    // Launch timing. The cheap part (read the local manifest, fetch the tiny
+    // version.json, and -- if a newer edition exists -- switch to the "fetching
+    // your next issue" placeholder) runs early so the user sees the update
+    // start within seconds. Only the heavy part (the paced multi-file
+    // download, which shares the UI's single JS thread) waits longer, so the
+    // app's splash/launch rendering isn't stalled -- the original reason for a
+    // blanket 20s delay before ANY of this. Measured on-device 2026-12-14: once
+    // checkAndHydrate ran, finding the new version took ~0.4s total, so the
+    // old 20s wait was nearly the whole "how long until it notices" delay.
+    var CHECK_DELAY_MS = 3000;       // after module load: look for a newer edition
+    var DOWNLOAD_DELAY_MS = 8000;    // after module load: earliest the first file may start
+    var _pivotLoadedAt = new Date().getTime();
+    function sinceLoad() { return (new Date().getTime() - _pivotLoadedAt) + "ms"; }
 
     function resolveLang() {
         var lang = (enyo.g11n.currentLocale().toISOString()).substring(0, 2);
@@ -104,6 +136,7 @@
     // which one Magazine currently considers "active".
     // -----------------------------------------------------------------------
     var _loggedProgressDomState = false;
+    var _lastLoggedPercent = -1;
     function updateProgress(percent) {
         try {
             var bars = document.querySelectorAll(".pivot-progress-bar .enyo-progress-bar-inner");
@@ -132,6 +165,19 @@
                 _loggedProgressDomState = true;
                 console.log("PIVOT-HYDRATION updateProgress: found " + bars.length +
                          " .pivot-progress-bar element(s), " + labels.length + " label(s) in DOM");
+            }
+            // One line per distinct percent, reading the bar's real rendered state back
+            // from the DOM (offsetWidth / offsetParent), not just what was written --
+            // "bar didn't move" reports need to distinguish "never updated" from
+            // "updated but not visible" (hidden tab, zero-width container, etc.).
+            if (percent !== _lastLoggedPercent) {
+                _lastLoggedPercent = percent;
+                var parts = [];
+                for (i = 0; i < bars.length; i++) {
+                    parts.push(bars[i].style.width + "/" + bars[i].style.visibility +
+                               "/px" + bars[i].offsetWidth + "/" + (bars[i].offsetParent ? "shown" : "NOTSHOWN"));
+                }
+                console.log("PIVOT-HYDRATION progress " + percent + "% bars=" + bars.length + " [" + parts.join(" | ") + "]");
             }
         } catch (e) {}
     }
@@ -207,8 +253,22 @@
     // if the server is ahead, downloads the full edition into place. Runs
     // standalone, independent of whether the Magazine tab is ever opened.
     // -----------------------------------------------------------------------
+    // Every exit from a started hydration (finished, aborted, or the plan itself
+    // couldn't be fetched) lands here: drop the "downloading" marker and lock, then
+    // swap immediately rather than waiting up to 15s for the next recheck. On
+    // success the pointer manifest is the new edition's; after a failure it is still
+    // the previous one (or absent on a first-ever hydration, which just leaves the
+    // placeholder up) -- so a failure falls back to the old issue instead of hanging.
+    function finishHydration() {
+        _pivotHydratingVersion = 0;
+        clearHydrating();
+        if (_pivotActiveMagazine && _pivotActiveMagazine._pivotShowingPlaceholder) {
+            _pivotActiveMagazine._pivotTryHydratedCache(false);
+        }
+    }
+
     function checkAndHydrate(lang) {
-        console.log("PIVOT-HYDRATION checkAndHydrate lang=" + lang);
+        console.log("PIVOT-HYDRATION checkAndHydrate lang=" + lang + " (+" + sinceLoad() + " since load)");
         if (isHydratingElsewhere()) {
             console.log("PIVOT-HYDRATION skipped: another launch is already hydrating (localStorage lock)");
             return;
@@ -221,12 +281,17 @@
                     return;
                 }
                 var remoteVersion = remote.magazineVersion || 0;
-                console.log("PIVOT-HYDRATION remote magazineVersion=" + remoteVersion);
+                console.log("PIVOT-HYDRATION remote magazineVersion=" + remoteVersion + " (+" + sinceLoad() + ")");
                 if (remoteVersion <= localVersion) {
                     console.log("PIVOT-HYDRATION already current -- nothing to do");
                     return;
                 }
                 markHydrating();
+                // Marked as soon as the decision is made, not when the first file starts --
+                // the placeholder goes up now, and until the new manifest lands anything
+                // that rechecks the cache must treat the previous edition's manifest as
+                // "not ready" (see _pivotHydratedCacheFound).
+                _pivotHydratingVersion = remoteVersion;
                 // Push the switch directly onto whatever's already rendered, right
                 // as the decision to download is made -- this is the actual fix,
                 // not the isHydratingElsewhere() check in loadDefaultEdition (that
@@ -240,28 +305,37 @@
                     console.log("PIVOT-HYDRATION pushing placeholder switch to active Magazine instance");
                     _pivotActiveMagazine._loadBundledPlaceholderEdition();
                 }
-                fetchJson(PIVOT_BASE_URL + "/" + lang + "/manifest.device.json", function (devManifest) {
-                    if (!devManifest || !devManifest.assets || !devManifest.self) {
-                        console.log("PIVOT-HYDRATION manifest.device.json fetch FAILED or malformed");
-                        return;
-                    }
-                    var totalBytes = 0;
-                    var i;
-                    for (i = 0; i < devManifest.assets.length; i++) {
-                        totalBytes += devManifest.assets[i].size || 0;
-                    }
-                    console.log("PIVOT-HYDRATION starting download: " + devManifest.assets.length +
-                             " assets, " + totalBytes + " bytes total, into v" + remoteVersion);
-                    updateProgress(0);
-                    // Assets land in a version-namespaced directory -- see the comment on
-                    // downloadQueue below for why this isn't just PIVOT_CACHE_ROOT/lang.
-                    var versionedDir = PIVOT_CACHE_ROOT + "/" + lang + "/v" + remoteVersion;
-                    downloadQueue(lang, versionedDir, devManifest.assets.slice(), devManifest.self,
-                        totalBytes, 0, devManifest.assets.length, 0, function () {
-                        console.log("PIVOT-HYDRATION hydration complete for lang=" + lang);
-                        updateProgress(100);
+                // The placeholder is already up; hold the download itself until the app has
+                // had DOWNLOAD_DELAY_MS to finish launching (see the timing note above).
+                function startDownload() {
+                    fetchJson(PIVOT_BASE_URL + "/" + lang + "/manifest.device.json", function (devManifest) {
+                        if (!devManifest || !devManifest.assets || !devManifest.self) {
+                            console.log("PIVOT-HYDRATION manifest.device.json fetch FAILED or malformed");
+                            finishHydration(); // don't strand the placeholder: fall back to the previous edition
+                            return;
+                        }
+                        var totalBytes = 0;
+                        var i;
+                        for (i = 0; i < devManifest.assets.length; i++) {
+                            totalBytes += devManifest.assets[i].size || 0;
+                        }
+                        console.log("PIVOT-HYDRATION starting download: " + devManifest.assets.length +
+                                 " assets, " + totalBytes + " bytes total, into v" + remoteVersion + " (+" + sinceLoad() + ")");
+                        updateProgress(0);
+                        // Assets land in a version-namespaced directory -- see the comment on
+                        // downloadQueue below for why this isn't just PIVOT_CACHE_ROOT/lang.
+                        var versionedDir = PIVOT_CACHE_ROOT + "/" + lang + "/v" + remoteVersion;
+                        downloadQueue(lang, versionedDir, devManifest.assets.slice(), devManifest.self,
+                            totalBytes, 0, devManifest.assets.length, 0, function () {
+                            console.log("PIVOT-HYDRATION hydration complete for lang=" + lang);
+                            updateProgress(100);
+                            finishHydration();
+                        });
                     });
-                });
+                }
+                var wait = Math.max(0, DOWNLOAD_DELAY_MS - (new Date().getTime() - _pivotLoadedAt));
+                console.log("PIVOT-HYDRATION download starts in " + wait + "ms (+" + sinceLoad() + ")");
+                setTimeout(startDownload, wait);
             });
         });
     }
@@ -391,6 +465,9 @@
     function markHydrating() {
         try { localStorage.setItem("com.palm.app.findapps.pivotHydrating", "" + Date.now()); } catch (e) {}
     }
+    function clearHydrating() {
+        try { localStorage.removeItem("com.palm.app.findapps.pivotHydrating"); } catch (e) {}
+    }
 
     // -----------------------------------------------------------------------
     // Read path: prefer the hydrated cache over the bundled placeholder.
@@ -461,6 +538,18 @@
     };
 
     MagazineProto._pivotHydratedCacheFound = function (inSender, inResponse, inRequest) {
+        // A newer edition is downloading and this is still the previous edition's
+        // manifest -- not the hydration finishing. Stay on the placeholder (and keep
+        // the wake lock and recheck timer) until the new manifest lands.
+        var foundVersion = (inResponse && inResponse.magazineVersion) || 0;
+        if (_pivotHydratingVersion && foundVersion < _pivotHydratingVersion) {
+            console.log("PIVOT-HYDRATION cache manifest is v" + foundVersion + ", still downloading v" +
+                     _pivotHydratingVersion + " -- not swapping yet");
+            if (!this._pivotShowingPlaceholder) {
+                this._loadBundledPlaceholderEdition();
+            }
+            return;
+        }
         this._pivotShowingPlaceholder = false;
         releaseWakeLock();
         if (this._pivotRecheckTimer) {
@@ -604,12 +693,13 @@
     // not the user ever opens the Magazine tab. A no-op once the on-device
     // manifest's magazineVersion is already current with the server.
     //
-    // Delayed well past launch (confirmed on-device: starting this at the same
-    // 3s mark archive-patch.js uses for its lightweight one-shot update check
-    // was too early for a ~200-call download sequence on this single-threaded
-    // JS environment -- it visibly stalled the app's own splash/launch
-    // rendering, since native bridge calls and UI paint share one thread).
-    // 20s gives the app room to fully launch and settle first.
+    // Split in two (see CHECK_DELAY_MS / DOWNLOAD_DELAY_MS above). The version
+    // check runs at the same ~3s mark archive-patch.js uses for its own
+    // lightweight one-shot update check; the download itself still waits for the
+    // app to settle, because a ~200-call download sequence started that early
+    // visibly stalled the splash/launch rendering (native bridge calls and UI
+    // paint share one thread). The 1s inter-file pacing in downloadQueue keeps
+    // the download from racing the UI once it does start.
     // -----------------------------------------------------------------------
     // LuneOS can't read a hydrated edition back (file:// outside the app is
     // blocked there; see archive-patch.js), so don't download one.
@@ -617,12 +707,12 @@
         console.log("PIVOT-HYDRATION LuneOS: not hydrating, the magazine is skipped here");
         return;
     }
-    console.log("PIVOT-HYDRATION module loaded, scheduling checkAndHydrate in 20s");
+    console.log("PIVOT-HYDRATION module loaded, scheduling checkAndHydrate in " + CHECK_DELAY_MS + "ms");
     setTimeout(function () {
         try {
             checkAndHydrate(resolveLang());
         } catch (e) {
             console.log("PIVOT-HYDRATION checkAndHydrate threw: " + e);
         }
-    }, 20000);
+    }, CHECK_DELAY_MS);
 }());

@@ -68,10 +68,42 @@
             img.src = m[1];
         }
 
+        // The area the page is shown in. The wrappers directly above the page (the Pane and its
+        // flex boxes) report a height of 0, and offsetParent is an outer view that runs under the
+        // bottom tab bar, so neither is the visible area: the nearest ancestor with a real height
+        // is (measured on-device: 640x765 where offsetParent said 640x820). Centering in the taller
+        // one left every page ~27px too low.
+        function viewFor(box) {
+            var e = box.parentNode;
+            while (e && e.nodeType === 1 && !e.clientHeight) { e = e.parentNode; }
+            return (e && e.nodeType === 1) ? e : document.documentElement;
+        }
+
+        // A screen smaller than the page art (a narrow window, or a short one) would otherwise
+        // crop the page on every side. Shrink the whole page to fit, centered. A transform
+        // doesn't change the box's layout size, so the maths uses the page's natural size and
+        // positions with translate(). The TouchPad's own screen fits the art to within a few
+        // pixels; ignore a shrink of under 3% so a page that already fits is never resampled.
+        var MIN_SHRINK = 0.97;
+
         function centerBox(box) {
-            var pageHeight = box.offsetHeight;
+            var pageWidth = box.offsetWidth, pageHeight = box.offsetHeight;
             if (!pageHeight) { return; }             // the view for the other orientation is hidden
-            var viewHeight = (box.offsetParent && box.offsetParent.clientHeight) || window.innerHeight;
+            var view = viewFor(box);
+            var viewWidth = view.clientWidth, viewHeight = view.clientHeight;
+            var scale = Math.min(1, viewWidth / pageWidth, viewHeight / pageHeight);
+            enyo.log("PIVOT-LAYOUT view " + viewWidth + "x" + viewHeight + ", page " + pageWidth + "x" + pageHeight +
+                     ", scale " + scale.toFixed(3) + (scale < MIN_SHRINK ? " (shrinking)" : " (natural size)"));
+            box.style.webkitTransform = "none";      // measure the page's natural position
+            box.style.marginTop = "0px";
+            if (scale < MIN_SHRINK) {
+                var b = box.getBoundingClientRect(), v = view.getBoundingClientRect();
+                var dx = v.left + (viewWidth - pageWidth * scale) / 2 - b.left;
+                var dy = v.top + (viewHeight - pageHeight * scale) / 2 - b.top;
+                box.style.webkitTransformOrigin = "0 0";
+                box.style.webkitTransform = "translate(" + dx + "px," + dy + "px) scale(" + scale + ")";
+                return;
+            }
             var spare = viewHeight - pageHeight;
             box.style.marginTop = (spare > 0 ? Math.floor(spare / 2) : 0) + "px";
         }

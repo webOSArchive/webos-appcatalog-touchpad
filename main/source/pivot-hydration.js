@@ -50,7 +50,17 @@
     // checkAndHydrate ran, finding the new version took ~0.4s total, so the
     // old 20s wait was nearly the whole "how long until it notices" delay.
     var CHECK_DELAY_MS = 3000;       // after module load: look for a newer edition
-    var DOWNLOAD_DELAY_MS = 8000;    // after module load: earliest the first file may start
+    var DOWNLOAD_DELAY_MS = 4000;    // after module load: earliest the first file may start
+    // Pause after each downloaded file. The original blanket 1s (see downloadQueue) was
+    // measured on-device to be ~2/3 of a 41-file download, nearly all of it spent after
+    // files under 2KB that cost the downloader next to nothing. Small files now get a
+    // short pause; larger files (page backgrounds) keep a longer one (500ms). Per-file timing
+    // and timer drift are logged so a regression to the earlier "responses silently
+    // stop after a couple dozen back-to-back calls" failure shows up in the log.
+    var PACE_LARGE_MS = 500;
+    var PACE_SMALL_MS = 150;
+    var SMALL_FILE_BYTES = 2048;
+    var STALL_LOG_MS = 15000;        // log (don't abort) if one file gets no response this long
     var _pivotLoadedAt = new Date().getTime();
     function sinceLoad() { return (new Date().getTime() - _pivotLoadedAt) + "ms"; }
 
@@ -99,12 +109,12 @@
                 if (!response) { return; }
                 if (response.completed) {
                     if (response.aborted || (response.httpStatus && response.httpStatus !== 200)) {
-                        console.log("PIVOT-HYDRATION downloadmanager reported failure for " + targetFilename +
+                        enyo.error("PIVOT-HYDRATION downloadmanager reported failure for " + targetFilename +
                                  ": " + msg);
                     }
                     finish(!response.aborted && (!response.httpStatus || response.httpStatus === 200));
                 } else if (response.returnValue === false) {
-                    console.log("PIVOT-HYDRATION downloadmanager rejected request for " + targetFilename +
+                    enyo.error("PIVOT-HYDRATION downloadmanager rejected request for " + targetFilename +
                              ": " + msg);
                     finish(false);
                 } else if (onProgress && typeof response.amountReceived === "number") {
@@ -119,7 +129,7 @@
                 subscribe: true
             }));
         } catch (e) {
-            console.log("PIVOT-HYDRATION downloadFile threw for " + targetFilename + ": " + e);
+            enyo.error("PIVOT-HYDRATION downloadFile threw for " + targetFilename + ": " + e);
             finish(false);
         }
     }
@@ -163,7 +173,7 @@
             // the placeholder IS on screen.
             if (!_loggedProgressDomState) {
                 _loggedProgressDomState = true;
-                console.log("PIVOT-HYDRATION updateProgress: found " + bars.length +
+                enyo.log("PIVOT-HYDRATION updateProgress: found " + bars.length +
                          " .pivot-progress-bar element(s), " + labels.length + " label(s) in DOM");
             }
             // One line per distinct percent, reading the bar's real rendered state back
@@ -177,7 +187,7 @@
                     parts.push(bars[i].style.width + "/" + bars[i].style.visibility +
                                "/px" + bars[i].offsetWidth + "/" + (bars[i].offsetParent ? "shown" : "NOTSHOWN"));
                 }
-                console.log("PIVOT-HYDRATION progress " + percent + "% bars=" + bars.length + " [" + parts.join(" | ") + "]");
+                enyo.log("PIVOT-HYDRATION progress " + percent + "% bars=" + bars.length + " [" + parts.join(" | ") + "]");
             }
         } catch (e) {}
     }
@@ -232,18 +242,18 @@
     function acquireWakeLock() {
         try {
             enyo.windows.setWindowProperties(window, {blockScreenTimeout: true});
-            console.log("PIVOT-HYDRATION acquireWakeLock: setWindowProperties({blockScreenTimeout:true}) sent");
+            enyo.log("PIVOT-HYDRATION acquireWakeLock: setWindowProperties({blockScreenTimeout:true}) sent");
         } catch (e) {
-            console.log("PIVOT-HYDRATION error disabling dim: " + e);
+            enyo.log("PIVOT-HYDRATION error disabling dim: " + e);
         }
     }
 
     function releaseWakeLock() {
         try {
             enyo.windows.setWindowProperties(window, {blockScreenTimeout: false});
-            console.log("PIVOT-HYDRATION releaseWakeLock: setWindowProperties({blockScreenTimeout:false}) sent");
+            enyo.log("PIVOT-HYDRATION releaseWakeLock: setWindowProperties({blockScreenTimeout:false}) sent");
         } catch (e) {
-            console.log("PIVOT-HYDRATION error enabling dim: " + e);
+            enyo.log("PIVOT-HYDRATION error enabling dim: " + e);
         }
     }
 
@@ -268,22 +278,22 @@
     }
 
     function checkAndHydrate(lang) {
-        console.log("PIVOT-HYDRATION checkAndHydrate lang=" + lang + " (+" + sinceLoad() + " since load)");
+        enyo.log("PIVOT-HYDRATION checkAndHydrate lang=" + lang + " (+" + sinceLoad() + " since load)");
         if (isHydratingElsewhere()) {
-            console.log("PIVOT-HYDRATION skipped: another launch is already hydrating (localStorage lock)");
+            enyo.log("PIVOT-HYDRATION skipped: another launch is already hydrating (localStorage lock)");
             return;
         }
         readLocalVersion(lang, function (localVersion) {
-            console.log("PIVOT-HYDRATION local manifestVersion=" + localVersion);
+            enyo.log("PIVOT-HYDRATION local manifestVersion=" + localVersion);
             fetchJson(PIVOT_BASE_URL + "/" + lang + "/version.json", function (remote) {
                 if (!remote) {
-                    console.log("PIVOT-HYDRATION version.json fetch FAILED (network/parse error) -- treating as no update available this launch");
+                    enyo.log("PIVOT-HYDRATION version.json fetch FAILED (network/parse error) -- treating as no update available this launch");
                     return;
                 }
                 var remoteVersion = remote.magazineVersion || 0;
-                console.log("PIVOT-HYDRATION remote magazineVersion=" + remoteVersion + " (+" + sinceLoad() + ")");
+                enyo.log("PIVOT-HYDRATION remote magazineVersion=" + remoteVersion + " (+" + sinceLoad() + ")");
                 if (remoteVersion <= localVersion) {
-                    console.log("PIVOT-HYDRATION already current -- nothing to do");
+                    enyo.log("PIVOT-HYDRATION already current -- nothing to do");
                     return;
                 }
                 markHydrating();
@@ -302,7 +312,7 @@
                 // first hydration ever, before any edition exists to switch away
                 // from).
                 if (_pivotActiveMagazine && !_pivotActiveMagazine._pivotShowingPlaceholder) {
-                    console.log("PIVOT-HYDRATION pushing placeholder switch to active Magazine instance");
+                    enyo.log("PIVOT-HYDRATION pushing placeholder switch to active Magazine instance");
                     _pivotActiveMagazine._loadBundledPlaceholderEdition();
                 }
                 // The placeholder is already up; hold the download itself until the app has
@@ -310,7 +320,7 @@
                 function startDownload() {
                     fetchJson(PIVOT_BASE_URL + "/" + lang + "/manifest.device.json", function (devManifest) {
                         if (!devManifest || !devManifest.assets || !devManifest.self) {
-                            console.log("PIVOT-HYDRATION manifest.device.json fetch FAILED or malformed");
+                            enyo.error("PIVOT-HYDRATION manifest.device.json fetch FAILED or malformed");
                             finishHydration(); // don't strand the placeholder: fall back to the previous edition
                             return;
                         }
@@ -319,7 +329,7 @@
                         for (i = 0; i < devManifest.assets.length; i++) {
                             totalBytes += devManifest.assets[i].size || 0;
                         }
-                        console.log("PIVOT-HYDRATION starting download: " + devManifest.assets.length +
+                        enyo.log("PIVOT-HYDRATION starting download: " + devManifest.assets.length +
                                  " assets, " + totalBytes + " bytes total, into v" + remoteVersion + " (+" + sinceLoad() + ")");
                         updateProgress(0);
                         // Assets land in a version-namespaced directory -- see the comment on
@@ -327,14 +337,14 @@
                         var versionedDir = PIVOT_CACHE_ROOT + "/" + lang + "/v" + remoteVersion;
                         downloadQueue(lang, versionedDir, devManifest.assets.slice(), devManifest.self,
                             totalBytes, 0, devManifest.assets.length, 0, function () {
-                            console.log("PIVOT-HYDRATION hydration complete for lang=" + lang);
+                            enyo.log("PIVOT-HYDRATION hydration complete for lang=" + lang);
                             updateProgress(100);
                             finishHydration();
                         });
                     });
                 }
                 var wait = Math.max(0, DOWNLOAD_DELAY_MS - (new Date().getTime() - _pivotLoadedAt));
-                console.log("PIVOT-HYDRATION download starts in " + wait + "ms (+" + sinceLoad() + ")");
+                enyo.log("PIVOT-HYDRATION download starts in " + wait + "ms (+" + sinceLoad() + ")");
                 setTimeout(startDownload, wait);
             });
         });
@@ -384,11 +394,18 @@
             return;
         }
         var asset = remainingAssets.shift();
+        var startedAt = new Date().getTime();
+        var fileNo = completedFiles + 1;
+        var stallTimer = setTimeout(function () {
+            enyo.warn("PIVOT-HYDRATION STALL? no response for file " + fileNo + "/" + totalFiles + " (" +
+                     asset.targetFilename + ") after " + STALL_LOG_MS + "ms");
+        }, STALL_LOG_MS);
         downloadFile(asset.sourceUrl, versionedDir, asset.targetFilename, function (received) {
             updateProgress(calcPercent(totalBytes, completedBytes + received, totalFiles, completedFiles));
         }, function (ok) {
+            clearTimeout(stallTimer);
             if (!ok) {
-                console.log("PIVOT-HYDRATION download FAILED for " + asset.targetFilename + " -- aborting queue, " +
+                enyo.error("PIVOT-HYDRATION download FAILED for " + asset.targetFilename + " -- aborting queue, " +
                          remainingAssets.length + " assets left unfetched this launch");
                 onDone(); // abort the queue; next launch's version check retries from scratch
                 return;
@@ -405,9 +422,15 @@
             // own UI renders on -- back-to-back native bridge calls visibly stalled the
             // app's splash/launch rendering. Nothing is waiting on this to finish quickly,
             // so pace it gently rather than racing the UI for the thread.
+            var pace = (asset.size || 0) < SMALL_FILE_BYTES ? PACE_SMALL_MS : PACE_LARGE_MS;
+            var took = new Date().getTime() - startedAt;
+            var dueAt = new Date().getTime() + pace;
             setTimeout(function () {
+                // drift = how late the timer fired; large values mean the JS thread was busy
+                enyo.log("PIVOT-HYDRATION file " + fileNo + "/" + totalFiles + " " + asset.size + "B took " + took +
+                         "ms, pace " + pace + "ms, timer drift " + (new Date().getTime() - dueAt) + "ms");
                 downloadQueue(lang, versionedDir, remainingAssets, selfEntry, totalBytes, completedBytes, totalFiles, completedFiles, onDone);
-            }, 1000);
+            }, pace);
         });
     }
 
@@ -543,7 +566,7 @@
         // the wake lock and recheck timer) until the new manifest lands.
         var foundVersion = (inResponse && inResponse.magazineVersion) || 0;
         if (_pivotHydratingVersion && foundVersion < _pivotHydratingVersion) {
-            console.log("PIVOT-HYDRATION cache manifest is v" + foundVersion + ", still downloading v" +
+            enyo.log("PIVOT-HYDRATION cache manifest is v" + foundVersion + ", still downloading v" +
                      _pivotHydratingVersion + " -- not swapping yet");
             if (!this._pivotShowingPlaceholder) {
                 this._loadBundledPlaceholderEdition();
@@ -584,7 +607,7 @@
     var _origHandleDispatchLayoutError = MagazineProto.handleDispatchLayoutError;
     MagazineProto.handleDispatchLayoutError = function () {
         if (!this._pivotShowingPlaceholder) {
-            console.log("PIVOT-HYDRATION hydrated cache failed to render -- falling back to placeholder, resuming recheck");
+            enyo.error("PIVOT-HYDRATION hydrated cache failed to render -- falling back to placeholder, resuming recheck");
             this._loadBundledPlaceholderEdition();
         }
         return _origHandleDispatchLayoutError.apply(this, arguments);
@@ -704,15 +727,36 @@
     // LuneOS can't read a hydrated edition back (file:// outside the app is
     // blocked there; see archive-patch.js), so don't download one.
     if (!/hpwOS\/|webOS\/[1-3]\./.test(navigator.userAgent)) {
-        console.log("PIVOT-HYDRATION LuneOS: not hydrating, the magazine is skipped here");
+        enyo.log("PIVOT-HYDRATION LuneOS: not hydrating, the magazine is skipped here");
         return;
     }
-    console.log("PIVOT-HYDRATION module loaded, scheduling checkAndHydrate in " + CHECK_DELAY_MS + "ms");
+    // Main-thread stall monitor: a 100ms tick that logs any gap over 300ms, with how long
+    // after module load it happened. Native bridge calls, Enyo rendering and the spinner
+    // all share this one JS thread, so a late tick here is a frozen UI at that moment --
+    // lines can be lined up against the other PIVOT-HYDRATION logs to see what caused it.
+    // Runs for the first 60s of the launch only.
+    // DISABLED (commented out) -- diagnostic only. Uncomment the block below to re-enable it
+    // when chasing UI freezes: it showed launch-time stalls (~1.5s + ~0.5s, app startup) and,
+    // under palm-run only, a ~3.5s stall from the reinstall; none during a normal download.
+    // (function () {
+    //     var last = new Date().getTime();
+    //     var timer = setInterval(function () {
+    //         var now = new Date().getTime();
+    //         var gap = now - last;
+    //         last = now;
+    //         if (gap > 300) {
+    //             console.log("PIVOT-HYDRATION JANK: main thread stalled ~" + (gap - 100) + "ms, ended +" + sinceLoad() + " after load");
+    //         }
+    //         if (now - _pivotLoadedAt > 60000) { clearInterval(timer); }
+    //     }, 100);
+    // }());
+
+    enyo.log("PIVOT-HYDRATION module loaded, scheduling checkAndHydrate in " + CHECK_DELAY_MS + "ms");
     setTimeout(function () {
         try {
             checkAndHydrate(resolveLang());
         } catch (e) {
-            console.log("PIVOT-HYDRATION checkAndHydrate threw: " + e);
+            enyo.error("PIVOT-HYDRATION checkAndHydrate threw: " + e);
         }
     }, CHECK_DELAY_MS);
 }());

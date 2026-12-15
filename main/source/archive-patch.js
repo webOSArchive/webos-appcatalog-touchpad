@@ -44,17 +44,46 @@
         var Page = enyo.FindApps && enyo.FindApps.Magazine && enyo.FindApps.Magazine.MagazinePage;
         if (!Page) { return; }
 
+        // Edition layouts give every page a fixed 768x1024 (or 1024x768) box, but the page art
+        // is shorter (768x947 / 1024x691 -- what the TouchPad's screen leaves after its status
+        // and tab bars). In the TouchPad's own viewport the extra 77px was simply clipped; on a
+        // taller screen it shows, and since the background repeats, the top of the page
+        // reappears under the bottom of it. So size the box to its own image and stop the
+        // repeat. Centering then works on the page the user actually sees, not the oversize box.
+        function fitBoxToImage(box, done) {
+            var m = /url\(["']?([^"')]+)["']?\)/.exec(box.style.backgroundImage || "");
+            if (!m) { done(); return; }
+            box.style.backgroundRepeat = "no-repeat";
+            if (box._pivotFittedTo === m[1]) { done(); return; }
+            var img = new Image();
+            img.onload = function () {
+                if (img.naturalWidth && img.naturalHeight) {
+                    box.style.width = img.naturalWidth + "px";
+                    box.style.height = img.naturalHeight + "px";
+                    box._pivotFittedTo = m[1];
+                }
+                done();
+            };
+            img.onerror = done;
+            img.src = m[1];
+        }
+
+        function centerBox(box) {
+            var pageHeight = box.offsetHeight;
+            if (!pageHeight) { return; }             // the view for the other orientation is hidden
+            var viewHeight = (box.offsetParent && box.offsetParent.clientHeight) || window.innerHeight;
+            var spare = viewHeight - pageHeight;
+            box.style.marginTop = (spare > 0 ? Math.floor(spare / 2) : 0) + "px";
+        }
+
         function centerMagazinePage(page) {
             var pane = page.$ && page.$.pageContainer && page.$.pageContainer.hasNode();
             if (!pane) { return; }
             var boxes = pane.querySelectorAll(".enyo-view>.enyo-vflexbox");
             for (var i = 0; i < boxes.length; i++) {
-                var box = boxes[i];
-                var pageHeight = box.offsetHeight;
-                if (!pageHeight) { continue; }       // the view for the other orientation is hidden
-                var viewHeight = (box.offsetParent && box.offsetParent.clientHeight) || window.innerHeight;
-                var spare = viewHeight - pageHeight;
-                box.style.marginTop = (spare > 0 ? Math.floor(spare / 2) : 0) + "px";
+                (function (box) {
+                    fitBoxToImage(box, function () { centerBox(box); });
+                }(boxes[i]));
             }
         }
 

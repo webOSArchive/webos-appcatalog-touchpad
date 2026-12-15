@@ -22,7 +22,7 @@ Full editions are authored independently in [webOSArchive/PivotMagazine-WOSA](ht
 
 `main/source/community-reviews.js` (loaded after `archive-patch.js`) re-enables HP's review form, `findApps.Details.MyReview`, against the catalog service's `reviews.php`. Only a device signed in to a webOS Account can rate: the account token comes from `palm://com.palm.accountservices/getAccountToken` (as in the AppStorage SDK) and is sent as `Authorization: PalmAuth token=...`. Signed-out users still see the stars; tapping them explains how to sign in. There is no "must be installed" gate, and the published name is the account's display name (full, first name + initial, or anonymous). On community-made (`post_shutdown`) apps, choosing fewer than 3 stars asks "are you sure?" first, UI only. Comments are checked for profanity by the service. Reading reviews is still `getMuseumReviews.php` via `archive-patch.js`.
 
-## Phones (6.6)
+## Phones (6.5)
 
 The catalog was drawn for the TouchPad: categories in a 240px column beside the app list, details in two columns, boxes 448-560px wide. `main/source/phone-layout.js` and `main/css/phone-layout.css` (loaded last) give phones one pane at a time instead. A screen is a phone's when its shorter side is 500px or less - Enyo 1.0's own `enyo.SlidingPane` rule, `multiViewMinWidth` - or when it is square (sides within 1.2:1) and under 1000px, as on the Q25 and Titan Pocket. LuneOS sizes phone pages to about 450 CSS px across (`luneos-device-config`, `TARGET_CSS_WIDTH`), so a 720x720 panel is 450x450 to the catalog. Taking the shorter side keeps a phone in the phone layout when it is turned sideways.
 

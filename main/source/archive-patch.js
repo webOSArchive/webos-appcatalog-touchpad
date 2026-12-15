@@ -73,8 +73,8 @@
         // bottom tab bar, so neither is the visible area: the nearest ancestor with a real height
         // is (measured on-device: 640x765 where offsetParent said 640x820). Centering in the taller
         // one left every page ~27px too low.
-        function viewFor(box) {
-            var e = box.parentNode;
+        function viewFor(start) {
+            var e = start;
             while (e && e.nodeType === 1 && !e.clientHeight) { e = e.parentNode; }
             return (e && e.nodeType === 1) ? e : document.documentElement;
         }
@@ -89,7 +89,7 @@
         function centerBox(box) {
             var pageWidth = box.offsetWidth, pageHeight = box.offsetHeight;
             if (!pageHeight) { return; }             // the view for the other orientation is hidden
-            var view = viewFor(box);
+            var view = viewFor(box.parentNode);
             var viewWidth = view.clientWidth, viewHeight = view.clientHeight;
             var scale = Math.min(1, viewWidth / pageWidth, viewHeight / pageHeight);
             enyo.log("PIVOT-LAYOUT view " + viewWidth + "x" + viewHeight + ", page " + pageWidth + "x" + pageHeight +
@@ -108,9 +108,33 @@
             box.style.marginTop = (spare > 0 ? Math.floor(spare / 2) : 0) + "px";
         }
 
+        // Which art to show. The engine goes by the window (wider than tall = landscape), so a
+        // square screen always gets portrait art. What matters is the shape of the area the page
+        // is shown in: use the art that suits it. The two arts are 768x947 (0.81) and 1024x691
+        // (1.48); the split between them is their geometric mean, 1.1. A TouchPad is 0.81 upright
+        // and 1.48 sideways, so nothing changes there; a near-square phone screen gets whichever
+        // art wastes less of it.
+        var LANDSCAPE_FROM_RATIO = 1.1;
+        var choosing = false;
+        function chooseOrientation(page, pane) {
+            if (choosing || !page.hasCustomLandscapeLayout) { return; }
+            var view = viewFor(pane);
+            if (!view.clientWidth || !view.clientHeight) { return; }
+            var wantLandscape = view.clientWidth / view.clientHeight >= LANDSCAPE_FROM_RATIO;
+            if (wantLandscape === !!page.landscapeMode) { return; }
+            choosing = true;
+            try {
+                page.landscapeMode = wantLandscape;
+                page._selectOrientView();            // re-centers the art now showing
+            } finally {
+                choosing = false;
+            }
+        }
+
         function centerMagazinePage(page) {
             var pane = page.$ && page.$.pageContainer && page.$.pageContainer.hasNode();
             if (!pane) { return; }
+            chooseOrientation(page, pane);
             var boxes = pane.querySelectorAll(".enyo-view>.enyo-vflexbox");
             for (var i = 0; i < boxes.length; i++) {
                 (function (box) {

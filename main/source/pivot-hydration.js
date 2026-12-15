@@ -60,7 +60,19 @@
     var PACE_LARGE_MS = 500;
     var PACE_SMALL_MS = 150;
     var SMALL_FILE_BYTES = 2048;
-    var STALL_LOG_MS = 15000;        // log (don't abort) if one file gets no response this long
+    // A file that gets no answer is retried, not abandoned. The server throttles bursts of requests
+    // (nginx answers HTTP 503) and Lunacy's download manager swallows that error without telling
+    // the app: the call just never answers. Confirmed 2026-12-14 from the tablet's own log
+    // ("download 162 ...: java.io.IOException: HTTP 503") after the 31st file of a 41-file
+    // edition. So each file gets a stall timeout (short for the tiny ones, which normally take
+    // ~100ms), a few retries with growing waits so the server's allowance can refill, and once
+    // anything has had to retry, a slower pace for the rest of the download.
+    var RETRY_MAX = 4;                             // attempts per file
+    var RETRY_WAIT_MS = [3000, 6000, 12000];       // wait before attempt 2, 3, 4
+    var STALL_SMALL_MS = 4000;                     // no answer for this long = failed (files under 2KB)
+    var STALL_LARGE_MS = 12000;                    // ... (larger files; progress pushes reset it)
+    var SLOW_PACE_SMALL_MS = 450, SLOW_PACE_LARGE_MS = 800;
+    var _pivotSlowPace = false;
     var _pivotLoadedAt = new Date().getTime();
     function sinceLoad() { return (new Date().getTime() - _pivotLoadedAt) + "ms"; }
 
@@ -350,6 +362,45 @@
         });
     }
 
+    // downloadFile with a stall timeout and retries (see the constants above). onProgress is only
+    // forwarded for the attempt currently in flight; onDone(ok) fires exactly once.
+    function downloadWithRetry(sourceUrl, targetDir, targetFilename, size, onProgress, onDone) {
+        var stallMs = (size || 0) < SMALL_FILE_BYTES ? STALL_SMALL_MS : STALL_LARGE_MS;
+        var attempt = 0;
+        function retryOrFail(reason) {
+            if (attempt >= RETRY_MAX) { onDone(false); return; }
+            var wait = RETRY_WAIT_MS[Math.min(attempt, RETRY_WAIT_MS.length) - 1];
+            _pivotSlowPace = true;
+            enyo.warn("PIVOT-HYDRATION " + reason + " for " + targetFilename + " (attempt " + attempt + "/" +
+                      RETRY_MAX + ") -- retrying in " + wait + "ms");
+            setTimeout(run, wait);
+        }
+        function run() {
+            attempt += 1;
+            var settled = false, timer = null;
+            function arm() {
+                clearTimeout(timer);
+                timer = setTimeout(function () {
+                    if (settled) { return; }
+                    settled = true;                // a late answer to this attempt is ignored
+                    retryOrFail("no response after " + stallMs + "ms");
+                }, stallMs);
+            }
+            arm();
+            downloadFile(sourceUrl, targetDir, targetFilename, function (received) {
+                if (settled) { return; }
+                arm();                             // still receiving: not stalled
+                if (onProgress) { onProgress(received); }
+            }, function (ok) {
+                if (settled) { return; }
+                settled = true;
+                clearTimeout(timer);
+                if (ok) { onDone(true); } else { retryOrFail("download failed"); }
+            });
+        }
+        run();
+    }
+
     // onDone fires exactly once, on every exit path (full completion or an
     // early abort on a failed download), so the wake lock is always released.
     // completedBytes/completedFiles accumulate what's fully written so far
@@ -386,7 +437,7 @@
             // fixed (unversioned) pointer location, so its presence there is
             // itself the "hydration complete AND this is the active version"
             // signal every launch's read-path checks.
-            downloadFile(selfEntry.sourceUrl, pointerDir, selfEntry.targetFilename, null, function (ok) {
+            downloadWithRetry(selfEntry.sourceUrl, pointerDir, selfEntry.targetFilename, 0, null, function (ok) {
                 // best-effort either way -- a failure here just means we retry
                 // (and re-download everything) on the next version check.
                 onDone();
@@ -396,14 +447,9 @@
         var asset = remainingAssets.shift();
         var startedAt = new Date().getTime();
         var fileNo = completedFiles + 1;
-        var stallTimer = setTimeout(function () {
-            enyo.warn("PIVOT-HYDRATION STALL? no response for file " + fileNo + "/" + totalFiles + " (" +
-                     asset.targetFilename + ") after " + STALL_LOG_MS + "ms");
-        }, STALL_LOG_MS);
-        downloadFile(asset.sourceUrl, versionedDir, asset.targetFilename, function (received) {
+        downloadWithRetry(asset.sourceUrl, versionedDir, asset.targetFilename, asset.size, function (received) {
             updateProgress(calcPercent(totalBytes, completedBytes + received, totalFiles, completedFiles));
         }, function (ok) {
-            clearTimeout(stallTimer);
             if (!ok) {
                 enyo.error("PIVOT-HYDRATION download FAILED for " + asset.targetFilename + " -- aborting queue, " +
                          remainingAssets.length + " assets left unfetched this launch");
@@ -416,13 +462,16 @@
             updateProgress(calcPercent(totalBytes, completedBytes, totalFiles, completedFiles));
             // Paced rather than chained straight through, for two independent reasons
             // both confirmed on-device: (1) rapid-fire calls silently stopped producing
-            // responses after a couple dozen in a row, with no error anywhere -- looks
-            // like a hidden rate limit or handle cap on PalmServiceBridge/downloadmanager;
+            // responses after a couple dozen in a row, with no error anywhere -- that was the
+            // server's rate limit (HTTP 503), swallowed by the download manager, see
+            // downloadWithRetry; the pacing below only makes it less likely;
             // (2) even below that ceiling, this JS thread is the SAME thread the app's
             // own UI renders on -- back-to-back native bridge calls visibly stalled the
             // app's splash/launch rendering. Nothing is waiting on this to finish quickly,
             // so pace it gently rather than racing the UI for the thread.
-            var pace = (asset.size || 0) < SMALL_FILE_BYTES ? PACE_SMALL_MS : PACE_LARGE_MS;
+            var small = (asset.size || 0) < SMALL_FILE_BYTES;
+            var pace = _pivotSlowPace ? (small ? SLOW_PACE_SMALL_MS : SLOW_PACE_LARGE_MS)
+                                      : (small ? PACE_SMALL_MS : PACE_LARGE_MS);
             var took = new Date().getTime() - startedAt;
             var dueAt = new Date().getTime() + pace;
             setTimeout(function () {

@@ -43,16 +43,16 @@
 }
 
 .small-negative-rating {
-  background: url(images/small_red_bubble.png) left bottom no-repeat;
+  background-image: url(images/small_red_bubble.png); background-position: left bottom; background-repeat: no-repeat;
 }
 .big-negative-rating {
-  background: url(images/big_red_bubble.png) left bottom no-repeat;
+  background-image: url(images/big_red_bubble.png); background-position: left bottom; background-repeat: no-repeat;
 }
 .small-positive-rating {
-  background: url(images/small_green_bubble.png) right bottom no-repeat;
+  background-image: url(images/small_green_bubble.png); background-position: right bottom; background-repeat: no-repeat;
 }
 .big-positive-rating {
-  background: url(images/big_green_bubble.png) right bottom no-repeat;
+  background-image: url(images/big_green_bubble.png); background-position: right bottom; background-repeat: no-repeat;
 }
 
 
